@@ -36,3 +36,20 @@ Project #3: Diffusion LLMs
 
 * [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992)
 * [Block Diffusion: Interpolating Between Autoregressive and Diffusion Language Models](https://arxiv.org/abs/2503.09573)
+
+
+# Project Notes
+
+_note: this information from Lecture 14@23:22, Slide 28_
+
+## With added feature(s) off, every number must stay exactly the same
+
+1. Before starting, run `python course/regress.py record`
+2. After every edit, `python course/regress.py check` - fails on any changed byte
+3. If the feature is on, in a 'neutral' setting, must match the baseline exactly
+
+For the diffusion project #3:
+
+Neutral setting to reproduce baseline:
+
+* block size=1, one round
