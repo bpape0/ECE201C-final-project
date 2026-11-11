@@ -32,4 +32,7 @@ No more than 10 content slides. 12+3 minutes talk. 2-3 slides to explain the con
 
 Project #3: Diffusion LLMs
 
+## Suggested papers to review
 
+* [Large Language Diffusion Models](https://arxiv.org/abs/2502.09992)
+* [Block Diffusion: Interpolating Between Autoregressive and Diffusion Language Models](https://arxiv.org/abs/2503.09573)
