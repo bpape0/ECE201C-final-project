@@ -48,6 +48,8 @@ _note: this information from Lecture 14@23:22, Slide 28_
 2. After every edit, `python course/regress.py check` - fails on any changed byte
 3. If the feature is on, in a 'neutral' setting, must match the baseline exactly
 
+Note that this file doesn't exist in the provided repo and branch. ([Piazza post](https://piazza.com/class/mucbnekjhs71nn/post/49))
+
 For the diffusion project #3:
 
 Neutral setting to reproduce baseline:
