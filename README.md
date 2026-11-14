@@ -53,3 +53,17 @@ For the diffusion project #3:
 Neutral setting to reproduce baseline:
 
 * block size=1, one round
+
+## notes from `ECE201C_RAPID_LLM_Projects.pdf`
+
+### Project 3: Block diﬀusion LLM
+A block diﬀusion LLM writes its output in blocks of b tokens. Each block starts as b unknown positions and is refined over R model calls; every call processes all b positions at once and reads the KV cache of all earlier text.  When the block is done it joins the context, and the next block starts. So a decode call handles b tokens instead of one: the weights and KV cache are read once per call, but the compute grows with b. Model this and compare with normal decode (one token per call). Report total time, number of model calls and peak memory.
+
+Evaluate: `configs/model-config/course_project/Llama3.1-8B_inf.yaml` , batch 1, 16 and 64, prompt 512, output 128 and 256, b = 8, R = 4. 
+
+
+## Configuration
+
+Use `configs/model-config/course_project/Llama3.1-8B_inf.yaml`
+
+This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
