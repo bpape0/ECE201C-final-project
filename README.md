@@ -26,6 +26,7 @@ No more than 10 content slides. 12+3 minutes talk. 2-3 slides to explain the con
 * code
     * https://github.com/nanocad-lab/Rapid-LLM (`course` branch!)
     * `git clone https://github.com/gkarfakis19/Rapid-LLM.git`
+    * don't forget to `git co course` to use the course branch.
 
 # Selected Project
 
