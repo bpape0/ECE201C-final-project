@@ -69,3 +69,11 @@ Evaluate: `configs/model-config/course_project/Llama3.1-8B_inf.yaml` , batch 1, 
 Use `configs/model-config/course_project/Llama3.1-8B_inf.yaml`
 
 This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
+
+
+## README files to read in the `Rapid-LLM_diffusion/` directory, `course` branch...
+
+* `COURSE_README.md`
+* `PROJECTS.md`
+* `README.md`
+
