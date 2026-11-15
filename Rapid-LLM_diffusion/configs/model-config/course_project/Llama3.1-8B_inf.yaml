@@ -29,6 +29,11 @@ model_param:
     moe_layer_freq: 1                 # every Nth layer is an MoE layer
     first_k_dense_replace: 32         # the first k layers are dense
 
+# documented in COURSE_README.md
+project_param:
+  my_switch: true                     # nothing here yet
+  query_tokens: 1
+
 # From RAPID-LLM_for_ECE201C.pdf, slide 35
 inference_param:
   decode_schedule: "normal"           # normal, block_diffusion, block_diffusion_with_refine  

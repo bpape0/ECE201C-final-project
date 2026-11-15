@@ -79,6 +79,8 @@ This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
 
 ## Files to edit
 
+
+From slide deck:
 | Edit in<br>Proj. | Part | Files |
 |---|---|---|
 | | Inputs | config.py (parse and check), configs/model-config/, configs/hardware-config/ |
@@ -87,3 +89,9 @@ This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
 | | Graph builder | program/build.py, program/ir.py; simulate_inference_graph.py (the decode loop) |
 | X | Memory | memory_estimation.py, ~~program/memory_sim.py~~ (this file doesn't exist) |
 | | Backend | llm_execution.py (dispatch), program/analytic_sim.py (analytical) |
+
+From `COURSE_README.md`:
+
+H2 query_tokens, from build_decode_graph down to autoregressive_decoder_gemm (llm_util.py), and output_seq_len in _build_decode_transformer_results.
+The decode loop: build_decode_graph, _generate_sample_points and _integrate_decode_samples (simulate_inference_graph.py).
+project_param (H1) may be useful.
