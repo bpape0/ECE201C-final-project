@@ -28,3 +28,10 @@ model_param:
     n_shared_experts: 0               # always-on shared experts
     moe_layer_freq: 1                 # every Nth layer is an MoE layer
     first_k_dense_replace: 32         # the first k layers are dense
+
+# From RAPID-LLM_for_ECE201C.pdf, slide 35
+inference_param:
+  decode_schedule: "normal"           # normal, block_diffusion, block_diffusion_with_refine  
+  block_diffusion:
+    block_size: 4
+    refine_rounds: 2
