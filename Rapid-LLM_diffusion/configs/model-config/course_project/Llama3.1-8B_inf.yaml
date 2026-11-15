@@ -36,7 +36,7 @@ project_param:
 
 # From RAPID-LLM_for_ECE201C.pdf, slide 35
 inference_param:
-  decode_schedule: "normal"           # normal, block_diffusion, block_diffusion_with_refine  
+  decode_schedule: "normal"           # normal, block_diffusion
   block_diffusion:
     block_size: 4
     refine_rounds: 2
