@@ -40,9 +40,18 @@ Project #3: Diffusion LLMs
 
 # Project Notes
 
-_note: this information from Lecture 14@23:22, Slide 28_
+## README files to read in the `Rapid-LLM_diffusion/` directory, `course` branch...
 
-## With added feature(s) off, every number must stay exactly the same
+* `COURSE_README.md`
+* `PROJECTS.md`
+* `README.md`
+
+
+## Validation
+
+_With added feature(s) off, every number must stay exactly the same_
+
+_note: this information from Lecture 14@23:22, Slide 28_
 
 1. Before starting, run `python course/regress.py record`
 2. After every edit, `python course/regress.py check` - fails on any changed byte
@@ -56,31 +65,29 @@ Neutral setting to reproduce baseline:
 
 * block size=1, one round
 
-## notes from `ECE201C_RAPID_LLM_Projects.pdf`
 
-### Project 3: Block diﬀusion LLM
+## Required run parameters for submission
+
+_From `PROJECTS.md` (also in `ECE201C_RAPID_LLM_Projects.pdf`)_
+
+**Project 3: Block diﬀusion LLM**
+
 A block diﬀusion LLM writes its output in blocks of b tokens. Each block starts as b unknown positions and is refined over R model calls; every call processes all b positions at once and reads the KV cache of all earlier text.  When the block is done it joins the context, and the next block starts. So a decode call handles b tokens instead of one: the weights and KV cache are read once per call, but the compute grows with b. Model this and compare with normal decode (one token per call). Report total time, number of model calls and peak memory.
 
 Evaluate: `configs/model-config/course_project/Llama3.1-8B_inf.yaml` , batch 1, 16 and 64, prompt 512, output 128 and 256, b = 8, R = 4. 
 
 
-## Configuration
+## YAML Configuration Files
 
 Use `configs/model-config/course_project/Llama3.1-8B_inf.yaml`
 
 This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
 
 
-## README files to read in the `Rapid-LLM_diffusion/` directory, `course` branch...
-
-* `COURSE_README.md`
-* `PROJECTS.md`
-* `README.md`
-
 ## Files to edit
 
 
-From slide deck:
+### From slide deck:
 | Edit in<br>Proj. | Part | Files |
 |---|---|---|
 | | Inputs | config.py (parse and check), configs/model-config/, configs/hardware-config/ |
@@ -90,8 +97,23 @@ From slide deck:
 | X | Memory | memory_estimation.py, ~~program/memory_sim.py~~ (this file doesn't exist) |
 | | Backend | llm_execution.py (dispatch), program/analytic_sim.py (analytical) |
 
-From `COURSE_README.md`:
+### From `COURSE_README.md`:
 
-H2 query_tokens, from build_decode_graph down to autoregressive_decoder_gemm (llm_util.py), and output_seq_len in _build_decode_transformer_results.
-The decode loop: build_decode_graph, _generate_sample_points and _integrate_decode_samples (simulate_inference_graph.py).
-project_param (H1) may be useful.
+A block-diffusion model produces its output in blocks of b tokens, refining each block over R
+rounds, and every call works on all b positions of the block at once. Model this and compare with
+normal decode: total time, number of model calls and peak memory.
+
+- H2 `query_tokens`, from `build_decode_graph` down to `autoregressive_decoder_gemm` (llm_util.py),
+  and `output_seq_len` in `_build_decode_transformer_results`.
+- The decode loop: `build_decode_graph`, `_generate_sample_points` and `_integrate_decode_samples`
+  (simulate_inference_graph.py).
+- `project_param` (H1) may be useful.
+
+## Hooks
+
+Configured in the model YAML file `configs/model-config/course_project/Llama3.1-8B_inf.yaml`
+Documented in `COURSE_README.md`
+
+```
+H2 query_tokens (Projects 3 and 4): new tokens per decode call. It is passed from build_decode_graph down the decode path to autoregressive_decoder_gemm, and appears at the decode-memory call in calc_time. The shapes still use a literal 1, so any other value raises NotImplementedError. Deciding what changes when it is not 1 is your job.
+```
