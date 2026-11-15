@@ -77,3 +77,13 @@ This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
 * `PROJECTS.md`
 * `README.md`
 
+## Files to edit
+
+| Edit in<br>Proj. | Part | Files |
+|---|---|---|
+| | Inputs | config.py (parse and check), configs/model-config/, configs/hardware-config/ |
+| X | Operator shapes | llm_util.py (every GEMM shape, prefill and decode) |
+| X | Operator timing | inference_timing.py, train_timing.py (per-op tables); base_timing.py, extended_timing.py, tile.py (GEMMs) |
+| | Graph builder | program/build.py, program/ir.py; simulate_inference_graph.py (the decode loop) |
+| X | Memory | memory_estimation.py, program/memory_sim.py |
+| | Backend | llm_execution.py (dispatch), program/analytic_sim.py (analytical) |
