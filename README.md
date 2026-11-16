@@ -51,13 +51,8 @@ Project #3: Diffusion LLMs
 
 _With added feature(s) off, every number must stay exactly the same_
 
-_note: this information from Lecture 14@23:22, Slide 28_
-
-1. Before starting, run `python course/regress.py record`
-2. After every edit, `python course/regress.py check` - fails on any changed byte
-3. If the feature is on, in a 'neutral' setting, must match the baseline exactly
-
-Note that this file doesn't exist in the provided repo and branch. ([Piazza post](https://piazza.com/class/mucbnekjhs71nn/post/49))
+([Piazza post](https://piazza.com/class/mucbnekjhs71nn/post/49)) - the use of regress.py has been canceled.  It's
+unclear how this standard will be enforced.
 
 For the diffusion project #3:
 
