@@ -2380,7 +2380,7 @@ def parse_bandwidth_string(value):
     return digit[0] * mult
 
 
-def parse_config(filename, config_type):
+def parse_config(filename, config_type, diffusion=False):
     """Parse a yaml configuration file for this experiment.
     Args:
             filename (str): Path to the configuration file
@@ -2410,12 +2410,23 @@ def parse_config(filename, config_type):
         inference_config = None
         if model_config.run_type == "inference":
             inference_config = LLMInferenceConfig.from_dict(config_dict.get("inference_param"))
+
+            # parse diffusion params in model YAML file
+            if diffusion:
+                settings = config_dict.get("inference_param", {})
+                inference_config.decode_schedule = settings.get("decode_schedule", "normal")
+                inference_config.block_diffusion = settings.get("block_diffusion", {})
+
         config = ModelConfig(model_config=model_config, inference_config=inference_config,
                              project_param=project_param)
     else:
         raise ValueError("Invalid config type: {}".format(config_type))
     
     return config
+
+# get diffusion arguments in YAML file
+def parse_diffusion_model_config(filename):
+    return parse_config(filename, config_type="LLM", diffusion=True)
 
 
 def validate_hw_config(hw_config: HWConfig) -> None:
