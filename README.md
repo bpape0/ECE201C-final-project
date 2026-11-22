@@ -71,12 +71,61 @@ A block diﬀusion LLM writes its output in blocks of b tokens. Each block start
 
 Evaluate: `configs/model-config/course_project/Llama3.1-8B_inf.yaml` , batch 1, 16 and 64, prompt 512, output 128 and 256, b = 8, R = 4. 
 
+### params to set in `Llama3.1-8B_info.yaml`
+#### batch
+`global_batch_size`
+
+### prompt
+`seq_len=$PROMPT_LENGTH + decode_len`
+
+Example: for `output=128`, `seq_len=640`
+
+### output
+`model_param.decode_len`
+
+### b
+`inference_param.block_size`
+
+### R
+`inference_param.refine_rounds`
+
 
 ## YAML Configuration Files
 
 Use `configs/model-config/course_project/Llama3.1-8B_inf.yaml`
 
 This file has been backed up to `Llama3.1-8B_inf_ORIGINAL.yaml`
+
+### pre-modification sweep
+`configs/model-config/course_project/sweeps/course/$CONFIG_DIR/model.yaml`
+
+Run a sweep over all of these yaml files:
+
+### Running the hyperparam sweep:
+
+```bash
+for m in configs/model-config/course_project/sweeps/course/*; do OUTPUT_DIR="output/`echo $m | awk -F/ '{print $NF}'`" python run_perf.py --hardware_config configs/hardware-config/course_project/a100_80GB_1gpu.yaml --model_config ${m}/model.yaml;done
+```
+
+### small change to run_perf.py to support variable output directories
+
+```diff
+(.venv) user@host Rapid-LLM_diffusion % git diff run_perf.py 
+diff --git a/Rapid-LLM_diffusion/run_perf.py b/Rapid-LLM_diffusion/run_perf.py
+index e70888e..7af8b6d 100755
+--- a/Rapid-LLM_diffusion/run_perf.py
++++ b/Rapid-LLM_diffusion/run_perf.py
+@@ -341,7 +341,8 @@ if __name__ == "__main__":
+     # Load configurations
+     config_hardware_path = args.hardware_config
+     config_model_path = args.model_config
+-    output_dir = DEFAULT_OUTPUT_DIR
++
++    output_dir = DEFAULT_OUTPUT_DIR if not 'OUTPUT_DIR' in os.environ else os.environ['OUTPUT_DIR']
+ 
+     # Read mode from the model configuration file
+     mode = get_mode_from_config(config_model_path)
+```
 
 
 ## Files to edit

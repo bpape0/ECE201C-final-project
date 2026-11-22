@@ -341,7 +341,8 @@ if __name__ == "__main__":
     # Load configurations
     config_hardware_path = args.hardware_config
     config_model_path = args.model_config
-    output_dir = DEFAULT_OUTPUT_DIR
+
+    output_dir = DEFAULT_OUTPUT_DIR if not 'OUTPUT_DIR' in os.environ else os.environ['OUTPUT_DIR']
 
     # Read mode from the model configuration file
     mode = get_mode_from_config(config_model_path)
