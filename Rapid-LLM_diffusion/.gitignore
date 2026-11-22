@@ -10,11 +10,8 @@ __pycache__/
 .coverage
 htmlcov/
 artifacts/
-output/
 venv/
 .venv/
 astra_cache/
 tmp/
-output*/
-memory-summary/
 *.et
