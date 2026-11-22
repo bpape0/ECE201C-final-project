@@ -161,3 +161,12 @@ Documented in `COURSE_README.md`
 ```
 H2 query_tokens (Projects 3 and 4): new tokens per decode call. It is passed from build_decode_graph down the decode path to autoregressive_decoder_gemm, and appears at the decode-memory call in calc_time. The shapes still use a literal 1, so any other value raises NotImplementedError. Deciding what changes when it is not 1 is your job.
 ```
+
+
+
+# Modification documentation
+
+(make notes here about what's been modified as recall when we record the presentation and create slides)
+
+...
+
