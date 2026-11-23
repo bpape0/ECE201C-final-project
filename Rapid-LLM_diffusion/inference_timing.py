@@ -725,6 +725,41 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         
         return total_energy
 
+    # returns a list of tuples: 
+    # offset into output tokens (0-based)
+    # query tokens (max is the blocksize; last block could be less)
+    # key_tokens
+    def _get_diffusion_blocks(self):
+        decode_len=self.model.decode_len
+        prompt=self.seq_len-decode_len
+        blocks=[]
+        for offset in range(0, decode_len, self.block_size):
+            query_token=min(self.block_size, decode_len-offset)
+            blocks.append( (offset, query_tokens, prompt + offset + query_tokens) )
+        return blocks
+
+
+    # build GEMM shapes from query and key sizes
+    def _prepare_block_decode(self, query_tokens, key_tokens, logits=True):
+        pass
+        # shapes
+        # energy
+
+        # LLMExecutionDispatcher dispatcher used above for AR
+        # dispatcher
+        return 
+
+
+    def _calc_block_decode_metrics(self):
+        pass
+        return seconds, energy, samples
+
+
+    # calculate maximum memory usage for a block decode step
+    def _block_decode_peak_gb(self, estimator):
+        pass
+        peak=0.0
+        return peak
 
 
     def calc_time(self) -> Tuple[float, float]:
@@ -885,7 +920,12 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             )
 
         decode_peak_gb = prefill_peak_gb
-        if decode_len > 0:
+#        if decode_len > 0:
+
+        # added - calculate peak 
+        if self.block_diffusion:
+            decode_peak_gb=self._block_decode_peak_gb()
+        elif decode_len > 0:
             decode_gemm_shapes = llm_util.process_decode_gemm_shapes(
                 self,
                 batch_size=batch_size,
