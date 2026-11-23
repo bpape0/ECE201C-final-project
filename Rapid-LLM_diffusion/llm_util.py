@@ -1079,18 +1079,19 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
         kv_heads (int): Number of key/value heads (H_kv)
         intermediate_size (int): First FFN layer output dimension (typically 4 * D)
         vocab_size (int): Vocabulary size (V)
-        query_tokens (int): Course helper H2 (Projects 3 and 4): new tokens per
-            decode call (q). It is passed down from the decode loop, but the
-            shapes below still use a literal 1, so the default (1) gives
-            exactly today's numbers and any other value raises.
+        query_tokens (int): new tokens per decode call (q). Normal decode uses
+            q = 1. Block diffusion (Project 3) uses q = b: all b positions of
+            the current block go through every GEMM as q rows, while the
+            weights and the cached K/V are one operand read once per call.
+            current_seq_len counts the cached prefix plus the whole block,
+            because each position reads both ways inside its own block.
 
     Returns:
         OrderedDict: GEMM shapes [M, K, N] for decode step operations
     """
-    if query_tokens != 1:
-        raise NotImplementedError(
-            "query_tokens != 1 is Project 3/4: decide which 1s below become query_tokens"
-        )
+    q = int(query_tokens)
+    if q < 1:
+        raise ValueError(f"query_tokens must be >= 1 (got {query_tokens!r})")
     assert num_heads % kv_heads == 0, "num_heads must be divisible by kv_heads"
     head_dim, q_size, kv_size = attention_dim_sizes(
         d_model,
@@ -1107,6 +1108,8 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
 
     # Decode-specific GEMM shapes with KV-cache handling (always enabled)
     if attention_type == "mla" and run_type == "inference":
+        if q != 1:
+            raise NotImplementedError("query_tokens != 1 is not modeled for MLA attention")
         runtime_ops = mla_decode_runtime_op_shapes(
             batch_size=batch_size,
             query_seq_len=1,
@@ -1147,13 +1150,13 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
             d_model,
         )
     else:
-        # QKV Projection: Only the new token (seq_len = 1)
-        gemms["qkv_proj"] = (batch_size, 1, d_model, q_size + 2 * kv_size)
+        # QKV Projection: only the q new tokens of this call
+        gemms["qkv_proj"] = (batch_size, q, d_model, q_size + 2 * kv_size)
 
         # Attention Score: Q(new) @ K(cached+new)
         gemms["attention_score"] = (
             batch_size * kv_heads,
-            1 * shared_heads,
+            q * shared_heads,
             head_dim,
             current_seq_len,
         )
@@ -1161,16 +1164,16 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
         # Attention Output: attention_weights @ V(cached+new)
         gemms["attention_output"] = (
             batch_size * kv_heads,
-            1 * shared_heads,
+            q * shared_heads,
             current_seq_len,
             head_dim,
         )
 
     # === POST-ATTENTION LAYERS (same regardless of cache) ===
 
-    # Output projection & FFNs only process the new token
+    # Output projection & FFNs only process the q new tokens
     if not (attention_type == "mla" and run_type == "inference"):
-        gemms["output_proj"] = (batch_size, 1, q_size, d_model)
+        gemms["output_proj"] = (batch_size, q, q_size, d_model)
     projected_dim = (
         2 * intermediate_size
         if uses_gated_mlp(model_type, swiglu_mlp=getattr(self, "swiglu_mlp", False))
@@ -1184,13 +1187,13 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
             else moe_intermediate
         )
         # MoE GEMM shapes use token-owner dimensions; dispatch/combine modeled separately.
-        gemms["ffn1"] = (batch_size, 1, d_model, projected_dim)
-        gemms["ffn2"] = (batch_size, 1, moe_intermediate, d_model)
+        gemms["ffn1"] = (batch_size, q, d_model, projected_dim)
+        gemms["ffn2"] = (batch_size, q, moe_intermediate, d_model)
     else:
-        gemms["ffn1"] = (batch_size, 1, d_model, projected_dim) 
-        gemms["ffn2"] = (batch_size, 1, intermediate_size, d_model)
-    gemms["linear"] = (batch_size, 1, d_model, vocab_size)
-    gemms["router"] = (batch_size, 1, d_model, getattr(self, "moe_num_experts", 1))
+        gemms["ffn1"] = (batch_size, q, d_model, projected_dim) 
+        gemms["ffn2"] = (batch_size, q, intermediate_size, d_model)
+    gemms["linear"] = (batch_size, q, d_model, vocab_size)
+    gemms["router"] = (batch_size, q, d_model, getattr(self, "moe_num_experts", 1))
 
     return gemms
 

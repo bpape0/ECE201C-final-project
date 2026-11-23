@@ -302,6 +302,26 @@ def _run_llm_inference(exp_hw_config, exp_model_config, exp_dir, mode):
             category="results",
         )
 
+    block_stats = inference_timing.get("block_diffusion")
+    block_lines = []
+    if block_stats:
+        block_lines = [
+            "Decode Schedule: block diffusion (b={}, R={}, kv_commit_pass={})".format(
+                block_stats["block_size"], block_stats["refine_rounds"], block_stats["kv_commit_pass"]
+            ),
+            "Model Calls: {} ({} blocks x {} calls; normal decode: {})".format(
+                block_stats["model_calls"],
+                block_stats["num_blocks"],
+                block_stats["calls_per_block"],
+                block_stats["normal_decode_calls"],
+            ),
+            "Position-Passes: {}".format(block_stats["position_passes"]),
+            "Decode GEMM FLOPs: {:.4e}".format(block_stats["decode_gemm_flops"]),
+            "Decode Tokens per Second (whole run, per sequence): {:.2f}".format(decode_rates.get("overall", 0.0)),
+        ]
+        for line in block_lines:
+            log_message(line, category="results")
+
     topology_lines = util.network_topology_summary_inference(exp_hw_config)
 
     output_path = os.path.join(exp_dir, "LLM_inference_results.txt")
@@ -325,6 +345,8 @@ def _run_llm_inference(exp_hw_config, exp_model_config, exp_dir, mode):
             
             handle.write(f"Decode Generations per Second: start={start_gen_rate:.2f}, mid(token {mid_step})={mid_gen_rate:.2f}, end={end_gen_rate:.2f}\n")
             handle.write(f"Aggregate Decode Throughput Tok/s (batch={batch_size}, replica_count={replica_count}): start={start_gen_rate * batch_size * replica_count:.2f}, mid(token {mid_step})={mid_gen_rate * batch_size * replica_count:.2f}, end={end_gen_rate * batch_size * replica_count:.2f}\n")
+        for line in block_lines:
+            handle.write(line + "\n")
         handle.write("\n")
         handle.write("For more info, turn on debug flags. See examples/llm_astra_inference_debug_graphviz.sh\n")
         handle.write("\n".join(topology_lines))

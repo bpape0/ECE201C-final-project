@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 from simulate_train_graph import Graph
 import llm_util
+import block_diffusion
 from train_timing import LLMExecutionDispatcher
 
 @dataclass
@@ -54,6 +55,10 @@ class InferenceConfig:
     tp_sp: bool = False  # sequence-parallel toggle
     # Decode sampling configuration
     sample_every: int = 32  # Sample every N decode steps
+    # Block diffusion schedule (ECE201C Project 3). The defaults are normal decode.
+    block_diffusion: bool = False  # walk blocks of block_size tokens instead of single tokens
+    block_size: int = 1  # b, tokens per block (= tokens per decode call)
+    calls_per_block: int = 1  # R refinement rounds, plus the K/V commit call
 
 @dataclass
 class DecodeSample:
@@ -123,6 +128,9 @@ class DecodeGraph(Graph):
         Returns:
             Tuple of (total_decode_time, list_of_decode_samples)
         """
+        if getattr(self.config, "block_diffusion", False):
+            return self._build_block_diffusion_decode_graph()
+
         # Determine decode steps we actually simulate
         sample_points = self._generate_sample_points()
 
@@ -165,6 +173,115 @@ class DecodeGraph(Graph):
             )
 
         total_decode_time, total_decode_energy = self._integrate_decode_samples(decode_samples)
+
+        return total_decode_time, total_decode_energy, decode_samples
+
+    def _build_block_diffusion_decode_graph(self) -> Tuple[float, List[DecodeSample]]:
+        """
+        Decode in blocks of b tokens instead of single tokens (ECE201C Project 3).
+
+        Every call of block k handles q = b tokens and attends over the prompt
+        plus (k + 1) * b tokens: the cached prefix and the whole current block.
+        All calls of one block therefore have the same shapes and the same
+        price, so a block costs calls_per_block times one call. Call cost grows
+        in a straight line with the KV length, so only a few blocks are
+        simulated and the rest follow from straight lines between them, exactly
+        as normal decode does over tokens.
+
+        Returns:
+            Tuple of (total_decode_time, total_decode_energy, list_of_decode_samples)
+        """
+        block_size = int(self.config.block_size)
+        calls_per_block = int(self.config.calls_per_block)
+        output_len = int(self.config.decode_len)
+        prompt_len = int(self.config.seq_len)
+        num_layers = int(self.config.num_layers)
+        full_blocks, short_block = output_len // block_size, output_len % block_size
+
+        def shapes_for(total_seq_len: int, query_tokens: int):
+            return llm_util.process_decode_gemm_shapes(
+                self,
+                batch_size=self.config.batch_size,
+                current_seq_len=total_seq_len,
+                d_model=self.config.hidden_dim,
+                num_heads=self.config.num_heads,
+                kv_heads=self.config.kv_heads,
+                intermediate_size=self.moe_intermediate_size if self.use_moe else self.config.intermediate_size,
+                vocab_size=self.config.vocab_size,
+                model_type=self.model_config.model_config.model_type,
+                query_tokens=query_tokens,
+            )
+
+        decode_samples: List[DecodeSample] = []
+        call_times: Dict[int, float] = {}
+        call_energies: Dict[int, float] = {}
+
+        def price_block(block_id: int, total_seq_len: int, query_tokens: int) -> None:
+            sample_time, sample_energy = self._execute_decode_step(
+                step_id=block_id,
+                total_seq_len=total_seq_len,
+                gemm_shapes=shapes_for(total_seq_len, query_tokens),
+                query_tokens=query_tokens,
+            )
+            call_times[block_id] = sample_time
+            call_energies[block_id] = sample_energy
+            decode_samples.append(
+                DecodeSample(
+                    step_id=block_id,
+                    current_seq_len=total_seq_len,
+                    execution_time=sample_time,
+                    execution_energy=sample_energy,
+                    graph_root=None,
+                    kv_cache_tokens=total_seq_len,
+                )
+            )
+
+        for block_id in block_diffusion.sample_points(full_blocks, self.config.sample_every):
+            price_block(block_id, prompt_len + (block_id + 1) * block_size, block_size)
+
+        # One call per block, summed over the full blocks.
+        calls_time = block_diffusion.integrate_samples(call_times, full_blocks)
+        calls_energy = block_diffusion.integrate_samples(call_energies, full_blocks)
+        full_block_call_times = dict(call_times)
+
+        # FLOPs and KV reads have a closed form, so they are summed over every block.
+        calls_flops = 0.0
+        kv_tokens_read = 0
+        for block_id in range(full_blocks):
+            total_seq_len = prompt_len + (block_id + 1) * block_size
+            calls_flops += block_diffusion.decode_call_flops(shapes_for(total_seq_len, block_size), num_layers)
+            kv_tokens_read += total_seq_len
+
+        if short_block:
+            # The output length is not a multiple of b: the last block is shorter.
+            total_seq_len = prompt_len + output_len
+            price_block(full_blocks, total_seq_len, short_block)
+            calls_time += call_times[full_blocks]
+            calls_energy += call_energies[full_blocks]
+            calls_flops += block_diffusion.decode_call_flops(shapes_for(total_seq_len, short_block), num_layers)
+            kv_tokens_read += total_seq_len
+
+        num_blocks = full_blocks + (1 if short_block else 0)
+        total_decode_time = calls_per_block * calls_time
+        total_decode_energy = calls_per_block * calls_energy
+
+        self.block_diffusion_stats = {
+            "block_size": block_size,
+            "calls_per_block": calls_per_block,
+            "num_blocks": num_blocks,
+            "model_calls": num_blocks * calls_per_block,
+            "position_passes": output_len * calls_per_block,
+            "decode_gemm_flops": calls_per_block * calls_flops,
+            "kv_tokens_read": calls_per_block * kv_tokens_read,
+            "first_call_time": decode_samples[0].execution_time if decode_samples else 0.0,
+            "full_blocks": full_blocks,
+            "full_block_call_times": full_block_call_times,
+        }
+        print(
+            f"[decode] block diffusion: {num_blocks} blocks x {calls_per_block} calls = "
+            f"{num_blocks * calls_per_block} model calls, total decode time: {total_decode_time:.4f}s "
+            f"from {len(decode_samples)} samples"
+        )
 
         return total_decode_time, total_decode_energy, decode_samples
 
