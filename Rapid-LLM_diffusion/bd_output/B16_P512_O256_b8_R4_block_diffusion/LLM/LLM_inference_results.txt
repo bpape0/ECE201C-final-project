@@ -1,0 +1,25 @@
+
+
+==============================================
+LLM Inference Results
+==============================================
+Execution Mode: analytical
+Inference Time for batch: 3.07s
+Decode schedule: block_diffusion
+Decode model calls per batch: 160
+Peak memory per GPU: 17.914 GiB
+Prefill Time: 0.461s
+Decode Time: 2.605s
+Time to First Token: 0.525s
+Decode Generations per Second: start=99.48, mid(token 128)=98.23, end=97.09
+Aggregate Decode Throughput Tok/s (batch=16, replica_count=1): start=1591.70, mid(token 128)=1571.71, end=1553.42
+
+For more info, turn on debug flags. See examples/llm_astra_inference_debug_graphviz.sh
+Parallelisms: tp:1, cp:1, ep:1, pp:1, dp:1
+Network Topology [dims=3]
+  • dim0 torus2d_tp : tp 1 × cp 1 × ep 1 ⇒ size 1
+  • dim1 inter_torus_infiniband : pp 1 × dp 1 ⇒ size 1
+  • dim2 inter_torus_infiniband_dp : (none) ⇒ size 1
+  replica_count: 1 (throughput-only)
+  => aggregate = 1 GPUs per modeled replica
+  => effective total GPUs = 1
