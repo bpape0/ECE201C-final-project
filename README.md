@@ -170,3 +170,15 @@ H2 query_tokens (Projects 3 and 4): new tokens per decode call. It is passed fro
 
 ...
 
+# Pre-modification baseline
+
+From the `Rapid-LLM_diffusion` directory:
+ 
+```
+for m in configs/model-config/course_project/sweeps/course/*; do OUTPUT_DIR="output/`echo $m | awk -F/ '{print $NF}'`" python run_perf.py --hardware_config configs/hardware-config/course_project/a100_80GB_1gpu.yaml --model_config ${m}/model.yaml;done
+```
+
+```
+for m in configs/model-config/course_project/sweeps/course/*; do OUTPUT_DIR="bd_output/`echo $m | awk -F/ '{print $NF}'`" python run_perf.py --hardware_config configs/hardware-config/course_project/a100_80GB_1gpu.yaml --model_config ${m}/model.yaml;done
+```
+

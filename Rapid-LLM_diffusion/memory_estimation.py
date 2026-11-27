@@ -86,6 +86,7 @@ class MemoryEstimator:
         gemm_shapes: Optional[Dict[str, Any]] = None,
         kv_cache_tokens: Optional[int] = None,
         zero3_ephemeral_peak_bytes: Optional[float] = None,
+        decode: bool = False,
     ) -> Dict[str, Any]:
         tc = self.time_calc
         precision = tc.precision
@@ -99,7 +100,7 @@ class MemoryEstimator:
         tp_ep = bool(getattr(tc, "tp_ep", True))
         moe_group = ep
         zero_stage = int(getattr(tc, "zero_stage", 0) or 0)
-        flash_attention = bool(getattr(tc, "flash_attention", False))
+        flash_attention = bool(getattr(tc, "flash_attention", False)) and not decode
         full_recomputation = bool(getattr(tc, "full_recomputation", False))
         use_moe = bool(getattr(tc, "use_moe", False))
         disable_embedding_unembedding = bool(
@@ -702,6 +703,7 @@ class MemoryEstimator:
         *,
         mode: str,
         filename: Optional[str] = None,
+        pipeline_graph: Optional[Any] = None,
     ) -> Any:
         """Run memory simulation on the provided graph root."""
         def _is_non_flattened(root: Any) -> bool:
@@ -741,6 +743,7 @@ class MemoryEstimator:
             memory_data,
             mode=mode,
             filename=filename,
+            pipeline_graph=pipeline_graph,
         )
 
 

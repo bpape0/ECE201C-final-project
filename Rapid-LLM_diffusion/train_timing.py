@@ -5552,10 +5552,13 @@ class TimeCalculationLLM(TimeCalculation):
         memory_data: Dict[str, Any],
         mode: str = "training", #training or inference
         filename: Optional[str] = None,
+        pipeline_graph: Optional[Graph] = None,
     ) -> Tuple[float, float]:
         """Run memory-aware simulation and report duration plus peak usage."""
 
-        time_with_memory, peak_mem = self.pipeline_graph.simulate_memory(
+        # Select the supplied graph for replay and keep the existing reporting.
+        graph = self.pipeline_graph if pipeline_graph is None else pipeline_graph
+        time_with_memory, peak_mem = graph.simulate_memory(
             graph_root,
             memory_data,
             mode,

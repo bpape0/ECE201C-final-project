@@ -2409,7 +2409,8 @@ def parse_config(filename, config_type, diffusion=False):
         model_config = LLMConfig.from_dict(config_dict["model_param"])
         inference_config = None
         if model_config.run_type == "inference":
-            inference_config = LLMInferenceConfig.from_dict(config_dict.get("inference_param"))
+            settings = config_dict.get("inference_param") or {}
+            inference_config = LLMInferenceConfig.from_dict(settings)
 
             # parse diffusion params in model YAML file
             if diffusion:

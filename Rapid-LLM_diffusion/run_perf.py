@@ -201,7 +201,9 @@ def run_LLM(
     exp_hw_config = config.parse_config(exp_hw_path, config_type="hardware")
     mem_only = _env_flag("RAPID_MEM_ONLY")
     _validate_astrasim_dependencies(exp_hw_config)
-    exp_model_config = config.parse_config(exp_model_path, config_type=mode)
+
+    # load the diffusion setttings from the model config.
+    exp_model_config = config.parse_config(exp_model_path, config_type=mode, diffusion=True)
     config.validate_configs(exp_hw_config, exp_model_config)
 
     llm_run_type = getattr(exp_model_config.model_config, "run_type", "training")
@@ -312,6 +314,14 @@ def _run_llm_inference(exp_hw_config, exp_model_config, exp_dir, mode):
         handle.write("==============================================\n")
         handle.write(f"Execution Mode: {tc_inf.execution_mode.value}\n")
         handle.write(f"Inference Time for batch: {total_time:.2f}s\n")
+
+        # inference specific reporting
+        handle.write(f"Decode schedule: {inference_timing['decode_schedule']}\n")
+        decode_model_calls = inference_timing.get("decode_model_calls", tc_inf.model.decode_len)
+        peak_memory_gib = inference_timing.get("peak_memory_gib", tc_inf.memory_peak_gb)
+        handle.write(f"Decode model calls per batch: {decode_model_calls}\n")
+        handle.write(f"Peak memory per GPU: {peak_memory_gib:.3f} GiB\n")
+
         handle.write(f"Prefill Time: {inference_timing['prefill_time']:.3f}s\n")
         handle.write(f"Decode Time: {inference_timing['decode_time']:.3f}s\n")
         if replica_count > 1:
