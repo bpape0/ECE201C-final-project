@@ -65,11 +65,14 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         inference_config=model_config.inference_config
 
         diffusion_settings=getattr(inference_config, "block_diffusion", {})
+
         self.block_size=diffusion_settings.get("block_size", 0)
         self.refine_rounds=diffusion_settings.get("refine_rounds", 0)
         decode_schedule=getattr(inference_config, "decode_schedule", "normal")
         if decode_schedule=="block_diffusion":
-            assert self.block_size >0 and self.refine_rounds > 0 # basic sanity checking to surface config errors
+
+            # basic sanity checking to surface config errors
+            assert self.block_size >0 and self.refine_rounds > 0, "Invalid block_diffusion settings" 
         self.block_diffusion=(self.block_size>0 and self.refine_rounds>0 and 
                               decode_schedule=="block_diffusion")
 
