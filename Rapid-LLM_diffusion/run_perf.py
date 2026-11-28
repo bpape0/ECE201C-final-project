@@ -319,6 +319,10 @@ def _run_llm_inference(exp_hw_config, exp_model_config, exp_dir, mode):
             "Decode GEMM FLOPs: {:.4e}".format(block_stats["decode_gemm_flops"]),
             "Decode Tokens per Second (whole run, per sequence): {:.2f}".format(decode_rates.get("overall", 0.0)),
         ]
+        peak_memory_gib = getattr(tc_inf, "memory_peak_gb", None)
+        if peak_memory_gib is not None:
+            # The larger of the prefill and decode peaks, as in memory-summary/memory_capacity_comparison.txt.
+            block_lines.append("Peak Memory per GPU: {:.3f} GiB".format(peak_memory_gib))
         for line in block_lines:
             log_message(line, category="results")
 

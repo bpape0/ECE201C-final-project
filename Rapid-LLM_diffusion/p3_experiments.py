@@ -154,7 +154,7 @@ def _compare(experiment, hardware, batch, prompt, output, blocks, normal_flops=F
     normal = run_point(experiment, hardware, batch, prompt, output)
     if normal_flops:
         # One q = 1 call per token is normal decode, and it reports the FLOPs of normal decode.
-        normal["decode_gemm_flops"] = run_point(experiment, hardware, batch, prompt, output, (1, 0, True))["decode_gemm_flops"]
+        normal["decode_gemm_flops"] = run_point(experiment, hardware, batch, prompt, output, (1, 1, False))["decode_gemm_flops"]
     rows = [_with_speedup(normal, normal)]
     for block in blocks:
         rows.append(_with_speedup(run_point(experiment, hardware, batch, prompt, output, block), normal))

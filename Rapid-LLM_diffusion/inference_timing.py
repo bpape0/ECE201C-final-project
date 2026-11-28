@@ -65,6 +65,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         use_moe_layer: bool,
         gemm_shapes: Optional[Dict[str, Tuple[int, ...]]] = None,
         query_tokens: int = 1,
+        kv_only: bool = False,
     ) -> Tuple[Dict[str, OperationTiming], Dict[str, float]]:
         """Construct transformer timings + node breakdown for a single decode step."""
 
@@ -498,7 +499,15 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             self.hidden_dim,
             self.vocab_size,
         )
-        linear_softmax_f, linear_softmax_mem = self.get_linear_softmax_f(linear_shape)
+        if BlockDiffusionSchedule.from_model_config(self.project_param, self._raw_model_config).enabled:
+            # Block diffusion: the output head is one GEMM over all batch x q rows, like the other
+            # decode GEMMs. The GEMM timer drops the leading batch number of the 4-number shape above.
+            linear_shape = (batch_size * output_seq_len, self.hidden_dim, self.vocab_size)
+        if kv_only:
+            # The K/V commit call saves the block's K/V. It makes no logits, so no output head.
+            linear_softmax_f, linear_softmax_mem = 0.0, {}
+        else:
+            linear_softmax_f, linear_softmax_mem = self.get_linear_softmax_f(linear_shape)
         if getattr(self, "disable_embedding_unembedding", False):
             linear_softmax_f = 0.0
             linear_softmax_mem = {}
@@ -566,6 +575,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         total_seq_len: int,
         gemm_shapes: Optional[Dict[str, Tuple[int, ...]]] = None,
         query_tokens: int = 1,
+        kv_only: bool = False,
     ):
         moe_layers_active = bool(self.use_moe and any(getattr(self, "moe_layer_mask", []) or []))
         moe_intermediate = self.moe_intermediate_size
@@ -625,6 +635,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             use_moe_layer=False,
             gemm_shapes=decode_gemm_shapes_dense,
             query_tokens=query_tokens,
+            kv_only=kv_only,
         )
         moe_transformer_timings = None
         moe_node_breakdown = None
@@ -635,6 +646,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
                 use_moe_layer=True,
                 gemm_shapes=decode_gemm_shapes_moe,
                 query_tokens=query_tokens,
+                kv_only=kv_only,
             )
 
         output_act_bytes = decode_gemm_shapes_dense["qkv_proj"][0] * decode_gemm_shapes_dense["qkv_proj"][1] * self.precision_bytes
@@ -1037,6 +1049,8 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             block_diffusion=schedule.enabled,
             block_size=schedule.query_tokens,
             calls_per_block=schedule.calls_per_block,
+            refine_rounds=schedule.refine_rounds if schedule.enabled else 0,
+            kv_commit_pass=schedule.enabled and schedule.kv_commit_pass,
         )
 
 
@@ -1121,7 +1135,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             block_stats["normal_decode_calls"] = decode_len
             # The first block's tokens are known after its refinement rounds.
             time_to_first_token = prefill_time + schedule.calls_to_first_tokens * block_stats["first_call_time"]
-            # K/V is read once per call, not once per token.
+            # The cached K/V of all earlier text is read once per call, not once per token.
             decode_fetch_bytes = token_bytes * num_layers * block_stats["kv_tokens_read"]
             decode_rates = self._block_decode_token_rates(block_stats, decode_len, decode_time)
             print(
@@ -1176,35 +1190,21 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         decode_len: int,
         total_decode_time: float,
     ) -> Dict[str, float]:
-        """Per-sequence tokens/s for block diffusion: b tokens per calls_per_block calls."""
-        if decode_len <= 0:
+        """Per-sequence tokens/s for block diffusion: a block's tokens over that block's time."""
+        blocks = list(block_stats["block_tokens_and_times"])
+        if decode_len <= 0 or not blocks:
             return {}
         block_size = int(block_stats["block_size"])
-        calls_per_block = int(block_stats["calls_per_block"])
-        full_blocks = int(block_stats["full_blocks"])
-        samples = sorted(dict(block_stats["full_block_call_times"]).items())
-
-        def call_time_at(block_id: int) -> float:
-            if not samples:
-                return float(block_stats["first_call_time"])
-            if block_id <= samples[0][0]:
-                return samples[0][1]
-            for (prev_id, prev_time), (curr_id, curr_time) in zip(samples, samples[1:]):
-                if block_id <= curr_id:
-                    ratio = (block_id - prev_id) / (curr_id - prev_id)
-                    return prev_time + ratio * (curr_time - prev_time)
-            return samples[-1][1]
 
         def rate_at(block_id: int) -> float:
-            block_time = calls_per_block * call_time_at(block_id)
-            return block_size / block_time if block_time > 0.0 else 0.0
+            tokens, block_time = blocks[block_id]
+            return tokens / block_time if block_time > 0.0 else 0.0
 
-        last_block = max(full_blocks - 1, 0)
         mid_step = decode_len // 2
         return {
             "start": rate_at(0),
-            "midpoint": rate_at(min(mid_step // block_size, last_block)),
-            "end": rate_at(last_block),
+            "midpoint": rate_at(min(mid_step // block_size, len(blocks) - 1)),
+            "end": rate_at(len(blocks) - 1),
             "midpoint_step": mid_step,
             "overall": decode_len / total_decode_time if total_decode_time > 0.0 else 0.0,
         }
