@@ -321,7 +321,7 @@ def _run_llm_inference(exp_hw_config, exp_model_config, exp_dir, mode):
         ]
         peak_memory_gib = getattr(tc_inf, "memory_peak_gb", None)
         if peak_memory_gib is not None:
-            # The larger of the prefill and decode peaks, as in memory-summary/memory_capacity_comparison.txt.
+            # max of prefill and decode peaks, same number as the memory summary file
             block_lines.append("Peak Memory per GPU: {:.3f} GiB".format(peak_memory_gib))
         for line in block_lines:
             log_message(line, category="results")

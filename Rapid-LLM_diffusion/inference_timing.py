@@ -500,11 +500,10 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             self.vocab_size,
         )
         if BlockDiffusionSchedule.from_model_config(self.project_param, self._raw_model_config).enabled:
-            # Block diffusion: the output head is one GEMM over all batch x q rows, like the other
-            # decode GEMMs. The GEMM timer drops the leading batch number of the 4-number shape above.
+            # block mode: head as one GEMM over batch*q rows (the 4-tuple above is timed without its batch)
             linear_shape = (batch_size * output_seq_len, self.hidden_dim, self.vocab_size)
         if kv_only:
-            # The K/V commit call saves the block's K/V. It makes no logits, so no output head.
+            # K/V call: no logits, so no head
             linear_softmax_f, linear_softmax_mem = 0.0, {}
         else:
             linear_softmax_f, linear_softmax_mem = self.get_linear_softmax_f(linear_shape)
@@ -898,7 +897,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             )
 
         decode_peak_gb = prefill_peak_gb
-        # Tokens per decode call for the decode memory peak: b for block diffusion, else 1.
+        # q for the decode memory peak (b in block mode, else 1)
         decode_query_tokens = BlockDiffusionSchedule.from_model_config(self.project_param, self._raw_model_config).query_tokens
         if decode_len > 0:
             decode_gemm_shapes = llm_util.process_decode_gemm_shapes(
@@ -1023,7 +1022,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             print("Skipping decode")
             return 0.0, 0.0, []
 
-        # Block diffusion schedule from project_param (off unless the YAML asks for it)
+        # block diffusion schedule, off unless the YAML sets it
         schedule = BlockDiffusionSchedule.from_model_config(self.project_param, self._raw_model_config)
 
         # Create inference configuration from model parameters
@@ -1065,7 +1064,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         # Build decode phase using sample-based approach with real RAPID-LLM integration
         # decode_time, decode_energy, decode_samples = inference_engine._build_decode_graph()
         decode_result = inference_engine._build_decode_graph()
-        # Set only by the block diffusion decode loop; None for normal decode.
+        # stays None for normal decode
         self._block_diffusion_stats = getattr(inference_engine.decode_graph, "block_diffusion_stats", None)
         return decode_result
 
@@ -1133,9 +1132,9 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
             block_stats["refine_rounds"] = schedule.refine_rounds
             block_stats["kv_commit_pass"] = schedule.kv_commit_pass
             block_stats["normal_decode_calls"] = decode_len
-            # The first block's tokens are known after its refinement rounds.
+            # first tokens show up after the R refinement calls of block 0
             time_to_first_token = prefill_time + schedule.calls_to_first_tokens * block_stats["first_call_time"]
-            # The cached K/V of all earlier text is read once per call, not once per token.
+            # the K/V prefix is read once per call
             decode_fetch_bytes = token_bytes * num_layers * block_stats["kv_tokens_read"]
             decode_rates = self._block_decode_token_rates(block_stats, decode_len, decode_time)
             print(
@@ -1190,7 +1189,7 @@ class TimeCalculationLLMInference(TimeCalculationLLM):
         decode_len: int,
         total_decode_time: float,
     ) -> Dict[str, float]:
-        """Per-sequence tokens/s for block diffusion: a block's tokens over that block's time."""
+        """tokens/s per sequence, from each block's tokens and time"""
         blocks = list(block_stats["block_tokens_and_times"])
         if decode_len <= 0 or not blocks:
             return {}

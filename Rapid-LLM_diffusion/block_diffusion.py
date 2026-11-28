@@ -1,21 +1,14 @@
-"""Block diffusion decode schedule (ECE201C Project 3).
+"""Block diffusion decode schedule.
 
-A block diffusion LLM writes its output in blocks of ``b`` tokens. Each block
-starts as ``b`` unknown positions and is refined over ``R`` model calls. Every
-call processes all ``b`` positions at once and reads the KV cache of all earlier
-text. After the last refinement round one more call saves the K/V of the final
-tokens, and the block joins the prefix.
-
-Inputs live in the model YAML under ``project_param`` (course helper H1):
+Settings come from the model YAML, either
 
     project_param:
-      decode_schedule: "block_diffusion"   # "normal" (default) or "block_diffusion"
-      block_size: 8                        # b, tokens per block
-      refine_rounds: 4                     # R, refinement calls per block
-      kv_commit_pass: true                 # one extra call per block that saves its K/V (no output head)
+      decode_schedule: "block_diffusion"   # or "normal" (default)
+      block_size: 8                        # b
+      refine_rounds: 4                     # R
+      kv_commit_pass: true                 # extra K/V call per block, no output head
 
-The same settings are also read from ``inference_param``, as kickoff slide 35
-writes them:
+or the slide 35 layout
 
     inference_param:
       decode_schedule: "block_diffusion"
@@ -23,45 +16,39 @@ writes them:
         block_size: 8
         refine_rounds: 4
 
-``project_param`` wins when it sets ``decode_schedule``. With neither set, or
-``decode_schedule: "normal"``, the simulator runs its original autoregressive
-decode path untouched.
+project_param wins if it sets decode_schedule. Anything else runs normal decode.
 """
 
-from __future__ import annotations
-
-import math
 from dataclasses import dataclass
-from typing import Mapping, Optional, Tuple
 
 NORMAL = "normal"
 BLOCK_DIFFUSION = "block_diffusion"
 
-# GEMMs that run once per transformer layer in a decode call (dense model).
+# per-layer GEMMs of a decode call (dense model)
 _PER_LAYER_GEMMS = ("qkv_proj", "attention_score", "attention_output", "output_proj", "ffn1", "ffn2")
-# GEMMs that run once per call (the output head).
+# once per call: the output head
 _PER_CALL_GEMMS = ("linear",)
 
 
-def _as_bool(value, name: str) -> bool:
+def _as_bool(value, name):
     if isinstance(value, bool):
         return value
     if isinstance(value, str) and value.strip().lower() in {"true", "false"}:
         return value.strip().lower() == "true"
-    raise ValueError(f"project_param.{name} must be true or false (got {value!r})")
+    raise ValueError(f"block diffusion setting {name} must be true or false (got {value!r})")
 
 
-def _as_int(value, name: str, minimum: int) -> int:
+def _as_int(value, name, minimum):
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError(f"project_param.{name} must be an integer (got {value!r})")
+        raise ValueError(f"block diffusion setting {name} must be an integer (got {value!r})")
     if value < minimum:
-        raise ValueError(f"project_param.{name} must be >= {minimum} (got {value})")
+        raise ValueError(f"block diffusion setting {name} must be >= {minimum} (got {value})")
     return value
 
 
 @dataclass(frozen=True)
 class BlockDiffusionSchedule:
-    """Fixed block schedule: b tokens per block, R rounds, optional K/V commit call."""
+    """b tokens per block, R refinement calls, optional K/V call."""
 
     enabled: bool = False
     block_size: int = 1
@@ -69,29 +56,22 @@ class BlockDiffusionSchedule:
     kv_commit_pass: bool = True
 
     @classmethod
-    def from_project_param(cls, project_param: Optional[Mapping[str, object]]) -> "BlockDiffusionSchedule":
+    def from_project_param(cls, project_param):
         params = dict(project_param or {})
         schedule = str(params.get("decode_schedule", NORMAL)).strip().lower()
         if schedule == NORMAL:
             return cls(enabled=False)
         if schedule != BLOCK_DIFFUSION:
-            raise ValueError(
-                f"project_param.decode_schedule must be '{NORMAL}' or '{BLOCK_DIFFUSION}' (got {schedule!r})"
-            )
+            raise ValueError(f"decode_schedule must be '{NORMAL}' or '{BLOCK_DIFFUSION}' (got {schedule!r})")
         block_size = _as_int(params.get("block_size", 1), "block_size", 1)
-        # At least one refinement call: the K/V commit call has no output head, so it makes no tokens.
+        # R >= 1: the K/V call has no head so it can't make tokens by itself
         refine_rounds = _as_int(params.get("refine_rounds", 1), "refine_rounds", 1)
         kv_commit_pass = _as_bool(params.get("kv_commit_pass", True), "kv_commit_pass")
-        return cls(
-            enabled=True,
-            block_size=block_size,
-            refine_rounds=refine_rounds,
-            kv_commit_pass=kv_commit_pass,
-        )
+        return cls(enabled=True, block_size=block_size, refine_rounds=refine_rounds, kv_commit_pass=kv_commit_pass)
 
     @classmethod
-    def from_model_config(cls, project_param: Optional[Mapping[str, object]], model_config=None) -> "BlockDiffusionSchedule":
-        """Read the schedule from project_param, else from inference_param (slide 35 layout)."""
+    def from_model_config(cls, project_param, model_config=None):
+        # project_param first, then inference_param
         params = dict(project_param or {})
         if "decode_schedule" in params:
             return cls.from_project_param(params)
@@ -101,64 +81,36 @@ class BlockDiffusionSchedule:
         return cls.from_project_param({"decode_schedule": schedule, **settings})
 
     @property
-    def query_tokens(self) -> int:
-        """Tokens handled by one decode call (q)."""
+    def query_tokens(self):
+        # q: tokens per decode call
         return self.block_size if self.enabled else 1
 
     @property
-    def calls_per_block(self) -> int:
-        """Model calls per block: R refinement rounds, plus the K/V commit call."""
+    def calls_per_block(self):
         if not self.enabled:
             return 1
         return self.refine_rounds + (1 if self.kv_commit_pass else 0)
 
     @property
-    def calls_to_first_tokens(self) -> int:
-        """Calls before the first block's tokens are known (the refinement rounds)."""
+    def calls_to_first_tokens(self):
+        # the refinement calls of the first block
         if not self.enabled:
             return 1
         return self.refine_rounds
 
-    def num_blocks(self, output_len: int) -> int:
-        return int(math.ceil(float(output_len) / float(self.block_size))) if output_len > 0 else 0
 
-    def block_layout(self, output_len: int) -> Tuple[int, int]:
-        """Return (number of full blocks, size of the short last block or 0)."""
-        return output_len // self.block_size, output_len % self.block_size
-
-    def total_calls(self, output_len: int) -> int:
-        return self.num_blocks(output_len) * self.calls_per_block
-
-    def position_passes(self, output_len: int) -> int:
-        """One position in one call is one position-pass."""
-        return output_len * self.calls_per_block
-
-
-def _gemm_flops(shape) -> float:
-    """FLOPs of one GEMM descriptor, (M, K, N) or (batch, M, K, N): 2 * M * K * N."""
+def _gemm_flops(shape):
+    # 2*M*K*N, shape is (M, K, N) or (batch, M, K, N)
     flops = 2.0
     for dim in shape:
         flops *= float(dim)
     return flops
 
 
-def decode_call_flops(gemm_shapes: Mapping[str, Tuple[int, ...]], num_layers: int, include_head: bool = True) -> float:
-    """GEMM FLOPs of one decode call for a dense model.
-
-    Per layer: QKV projection, attention score, attention output, output
-    projection and the two feed-forward GEMMs. Once per call: the output head,
-    which the K/V commit call leaves out (``include_head=False``).
-    """
+def decode_call_flops(gemm_shapes, num_layers, include_head=True):
+    """GEMM FLOPs of one decode call. include_head=False for the K/V call."""
     per_layer = sum(_gemm_flops(gemm_shapes[key]) for key in _PER_LAYER_GEMMS if key in gemm_shapes)
     per_call = 0.0
     if include_head:
         per_call = sum(_gemm_flops(gemm_shapes[key]) for key in _PER_CALL_GEMMS if key in gemm_shapes)
     return per_layer * float(num_layers) + per_call
-
-
-__all__ = [
-    "BlockDiffusionSchedule",
-    "decode_call_flops",
-    "NORMAL",
-    "BLOCK_DIFFUSION",
-]

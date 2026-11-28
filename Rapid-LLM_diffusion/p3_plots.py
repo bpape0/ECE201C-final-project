@@ -1,4 +1,4 @@
-"""ECE201C Project 3: plots from the CSVs that p3_experiments.py writes (needs matplotlib)."""
+"""plots from the CSVs that p3_experiments.py writes (needs matplotlib)"""
 import csv, math, os
 import matplotlib
 matplotlib.use("Agg")

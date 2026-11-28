@@ -1927,7 +1927,7 @@ class LLMConfig:
 @dataclass
 class LLMInferenceConfig:
     sample_every: int = -1
-    # Block diffusion settings as kickoff slide 35 writes them (ECE201C Project 3).
+    # block diffusion settings, slide 35 layout
     decode_schedule: str = "normal"
     block_diffusion: Dict[str, object] = field(default_factory=dict)
 

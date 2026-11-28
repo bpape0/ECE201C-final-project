@@ -1079,12 +1079,10 @@ def autoregressive_decoder_gemm(self, batch_size, current_seq_len, d_model, num_
         kv_heads (int): Number of key/value heads (H_kv)
         intermediate_size (int): First FFN layer output dimension (typically 4 * D)
         vocab_size (int): Vocabulary size (V)
-        query_tokens (int): new tokens per decode call (q). Normal decode uses
-            q = 1. Block diffusion (Project 3) uses q = b: all b positions of
-            the current block go through every GEMM as q rows, while the
-            weights and the cached K/V are one operand read once per call.
-            current_seq_len counts the cached prefix plus the whole block,
-            because each position reads both ways inside its own block.
+        query_tokens (int): tokens per decode call (q). 1 for normal decode,
+            b for block diffusion. They go through each GEMM as q rows, the
+            weights and cached K/V are still read once per call.
+            current_seq_len is the cached prefix plus the whole block.
 
     Returns:
         OrderedDict: GEMM shapes [M, K, N] for decode step operations

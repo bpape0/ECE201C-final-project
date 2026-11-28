@@ -55,12 +55,12 @@ class InferenceConfig:
     tp_sp: bool = False  # sequence-parallel toggle
     # Decode sampling configuration
     sample_every: int = 32  # Sample every N decode steps
-    # Block diffusion schedule (ECE201C Project 3). The defaults are normal decode.
-    block_diffusion: bool = False  # walk blocks of block_size tokens instead of single tokens
-    block_size: int = 1  # b, tokens per block (= tokens per decode call)
-    calls_per_block: int = 1  # R refinement rounds, plus the K/V commit call
-    refine_rounds: int = 0  # R, refinement calls per block
-    kv_commit_pass: bool = False  # one more call per block that saves its K/V (no output head)
+    # block diffusion (defaults = normal decode)
+    block_diffusion: bool = False
+    block_size: int = 1  # b
+    calls_per_block: int = 1  # R, +1 with the K/V call
+    refine_rounds: int = 0  # R
+    kv_commit_pass: bool = False  # extra K/V call per block, no output head
 
 @dataclass
 class DecodeSample:
@@ -180,14 +180,11 @@ class DecodeGraph(Graph):
 
     def _build_block_diffusion_decode_graph(self) -> Tuple[float, List[DecodeSample]]:
         """
-        Decode in blocks of b tokens instead of single tokens (ECE201C Project 3).
+        Block diffusion decode: walk blocks of b tokens instead of single tokens.
 
-        Every call of block k handles q = b tokens and attends over the prompt
-        plus (k + 1) * b tokens: the cached prefix and the whole current block.
-        A block costs R refinement calls plus, when kv_commit_pass is on, one
-        K/V commit call. The commit call has the same shapes but no output
-        head, because it only saves K/V. Every block is priced, so nothing in
-        this path is interpolated.
+        Block k attends over prompt + (k + 1) * b tokens. Its cost is R refinement
+        calls plus, if kv_commit_pass, one K/V call without the output head.
+        Every block is run, nothing is interpolated.
 
         Returns:
             Tuple of (total_decode_time, total_decode_energy, list_of_decode_samples)
@@ -201,10 +198,10 @@ class DecodeGraph(Graph):
         num_layers = int(self.config.num_layers)
         full_blocks, short_block = output_len // block_size, output_len % block_size
 
-        # (block id, tokens in the block, KV length its calls attend over)
+        # (block id, tokens, KV length)
         blocks = [(k, block_size, prompt_len + (k + 1) * block_size) for k in range(full_blocks)]
         if short_block:
-            # The output length is not a multiple of b: the last block is shorter.
+            # leftover short block
             blocks.append((full_blocks, short_block, prompt_len + output_len))
 
         decode_samples: List[DecodeSample] = []
@@ -228,7 +225,7 @@ class DecodeGraph(Graph):
                 model_type=self.model_config.model_config.model_type,
                 query_tokens=query_tokens,
             )
-            # One refinement call, with the output head.
+            # refinement call
             refine_time, refine_energy = self._execute_decode_step(
                 step_id=block_id,
                 total_seq_len=total_seq_len,
@@ -239,7 +236,7 @@ class DecodeGraph(Graph):
             block_energy = refine_rounds * refine_energy
             block_flops = refine_rounds * block_diffusion.decode_call_flops(shapes, num_layers)
             if kv_commit_pass:
-                # The K/V commit call: same shapes, no output head.
+                # K/V call, same shapes, no head
                 commit_time, commit_energy = self._execute_decode_step(
                     step_id=block_id,
                     total_seq_len=total_seq_len,
@@ -256,7 +253,7 @@ class DecodeGraph(Graph):
             total_decode_time += block_time
             total_decode_energy += block_energy
             decode_flops += block_flops
-            kv_tokens_read += total_seq_len - query_tokens  # the cached text before this block
+            kv_tokens_read += total_seq_len - query_tokens  # prefix only
             block_tokens_and_times.append((query_tokens, block_time))
             decode_samples.append(
                 DecodeSample(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""ECE201C Project 3 (block diffusion LLM): evaluation and case-study runs.
+"""Project 3 runs: the required evaluation and the case studies.
 
 Run from the RAPID-LLM folder:
 
