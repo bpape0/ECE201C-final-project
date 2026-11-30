@@ -1927,6 +1927,9 @@ class LLMConfig:
 @dataclass
 class LLMInferenceConfig:
     sample_every: int = -1
+    # block diffusion settings, slide 35 layout
+    decode_schedule: str = "normal"
+    block_diffusion: Dict[str, object] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, inference_dict: Optional[Dict[str, object]]) -> "LLMInferenceConfig":
@@ -1940,7 +1943,11 @@ class LLMInferenceConfig:
             raise ValueError(
                 f"inference_param.sample_every must be an integer (got {raw!r})"
             ) from exc
-        return cls(sample_every=sample_every)
+        return cls(
+            sample_every=sample_every,
+            decode_schedule=str(inference_dict.get("decode_schedule", "normal")),
+            block_diffusion=dict(inference_dict.get("block_diffusion") or {}),
+        )
 def _coerce_int(value: object, context: str, *, min_value: Optional[int] = 1) -> int:
     try:
         parsed = int(value)
