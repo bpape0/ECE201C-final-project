@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 from simulate_train_graph import Graph
 import llm_util
+import block_diffusion
 from train_timing import LLMExecutionDispatcher
 
 @dataclass
@@ -54,6 +55,12 @@ class InferenceConfig:
     tp_sp: bool = False  # sequence-parallel toggle
     # Decode sampling configuration
     sample_every: int = 32  # Sample every N decode steps
+    # block diffusion (defaults = normal decode)
+    block_diffusion: bool = False
+    block_size: int = 1  # b
+    calls_per_block: int = 1  # R, +1 with the K/V call
+    refine_rounds: int = 0  # R
+    kv_commit_pass: bool = False  # extra K/V call per block, no output head
 
 @dataclass
 class DecodeSample:
@@ -123,6 +130,9 @@ class DecodeGraph(Graph):
         Returns:
             Tuple of (total_decode_time, list_of_decode_samples)
         """
+        if getattr(self.config, "block_diffusion", False):
+            return self._build_block_diffusion_decode_graph()
+
         # Determine decode steps we actually simulate
         sample_points = self._generate_sample_points()
 
@@ -168,6 +178,113 @@ class DecodeGraph(Graph):
 
         return total_decode_time, total_decode_energy, decode_samples
 
+    def _build_block_diffusion_decode_graph(self) -> Tuple[float, List[DecodeSample]]:
+        """
+        Block diffusion decode: walk blocks of b tokens instead of single tokens.
+
+        Block k attends over prompt + (k + 1) * b tokens. Its cost is R refinement
+        calls plus, if kv_commit_pass, one K/V call without the output head.
+        Every block is run, nothing is interpolated.
+
+        Returns:
+            Tuple of (total_decode_time, total_decode_energy, list_of_decode_samples)
+        """
+        block_size = int(self.config.block_size)
+        calls_per_block = int(self.config.calls_per_block)
+        refine_rounds = int(self.config.refine_rounds)
+        kv_commit_pass = bool(self.config.kv_commit_pass)
+        output_len = int(self.config.decode_len)
+        prompt_len = int(self.config.seq_len)
+        num_layers = int(self.config.num_layers)
+        full_blocks, short_block = output_len // block_size, output_len % block_size
+
+        # (block id, tokens, KV length)
+        blocks = [(k, block_size, prompt_len + (k + 1) * block_size) for k in range(full_blocks)]
+        if short_block:
+            # leftover short block
+            blocks.append((full_blocks, short_block, prompt_len + output_len))
+
+        decode_samples: List[DecodeSample] = []
+        block_tokens_and_times: List[Tuple[int, float]] = []
+        total_decode_time = 0.0
+        total_decode_energy = 0.0
+        decode_flops = 0.0
+        kv_tokens_read = 0
+        first_call_time = 0.0
+
+        for block_id, query_tokens, total_seq_len in blocks:
+            shapes = llm_util.process_decode_gemm_shapes(
+                self,
+                batch_size=self.config.batch_size,
+                current_seq_len=total_seq_len,
+                d_model=self.config.hidden_dim,
+                num_heads=self.config.num_heads,
+                kv_heads=self.config.kv_heads,
+                intermediate_size=self.moe_intermediate_size if self.use_moe else self.config.intermediate_size,
+                vocab_size=self.config.vocab_size,
+                model_type=self.model_config.model_config.model_type,
+                query_tokens=query_tokens,
+            )
+            # refinement call
+            refine_time, refine_energy = self._execute_decode_step(
+                step_id=block_id,
+                total_seq_len=total_seq_len,
+                gemm_shapes=shapes,
+                query_tokens=query_tokens,
+            )
+            block_time = refine_rounds * refine_time
+            block_energy = refine_rounds * refine_energy
+            block_flops = refine_rounds * block_diffusion.decode_call_flops(shapes, num_layers)
+            if kv_commit_pass:
+                # K/V call, same shapes, no head
+                commit_time, commit_energy = self._execute_decode_step(
+                    step_id=block_id,
+                    total_seq_len=total_seq_len,
+                    gemm_shapes=shapes,
+                    query_tokens=query_tokens,
+                    kv_only=True,
+                )
+                block_time += commit_time
+                block_energy += commit_energy
+                block_flops += block_diffusion.decode_call_flops(shapes, num_layers, include_head=False)
+            if block_id == 0:
+                first_call_time = refine_time
+
+            total_decode_time += block_time
+            total_decode_energy += block_energy
+            decode_flops += block_flops
+            kv_tokens_read += total_seq_len - query_tokens  # prefix only
+            block_tokens_and_times.append((query_tokens, block_time))
+            decode_samples.append(
+                DecodeSample(
+                    step_id=block_id,
+                    current_seq_len=total_seq_len,
+                    execution_time=block_time,
+                    execution_energy=block_energy,
+                    graph_root=None,
+                    kv_cache_tokens=total_seq_len,
+                )
+            )
+
+        num_blocks = len(blocks)
+        self.block_diffusion_stats = {
+            "block_size": block_size,
+            "calls_per_block": calls_per_block,
+            "num_blocks": num_blocks,
+            "model_calls": num_blocks * calls_per_block,
+            "position_passes": output_len * calls_per_block,
+            "decode_gemm_flops": decode_flops,
+            "kv_tokens_read": calls_per_block * kv_tokens_read,
+            "first_call_time": first_call_time,
+            "block_tokens_and_times": block_tokens_and_times,
+        }
+        print(
+            f"[decode] block diffusion: {num_blocks} blocks x {calls_per_block} calls = "
+            f"{num_blocks * calls_per_block} model calls, total decode time: {total_decode_time:.4f}s"
+        )
+
+        return total_decode_time, total_decode_energy, decode_samples
+
     def _generate_sample_points(self) -> List[int]:
         """Generate decode step sample points based on sampling configuration."""
         sample_points = []
@@ -193,6 +310,7 @@ class DecodeGraph(Graph):
         total_seq_len: int,
         gemm_shapes: Dict[str, Tuple[int, ...]],
         query_tokens: int = 1,
+        kv_only: bool = False,
     ) -> float:
         """Execute decode step using appropriate RAPID-LLM execution mode."""
 
@@ -230,6 +348,7 @@ class DecodeGraph(Graph):
             total_seq_len=total_seq_len,
             gemm_shapes=gemm_shapes,
             query_tokens=query_tokens,
+            kv_only=kv_only,
         )
         (
             pipeline_graph,

@@ -7,10 +7,10 @@ model_param:
   run_type: "inference"               # inference or training
   model_type: "llama"                 # gpt (GELU MLP), llama (SwiGLU), deepseek_v3 or glm4_moe
   tied_embeddings: false              # input embedding shared with the output head (memory only)
-  global_batch_size: 1                # sequences served together (B)
+  global_batch_size: 1                # sequences served together (B): 1, 16 and 64 in the evaluation
   gradient_accumulation_steps: 1      # training only; leave at 1
-  seq_len: 2048                       # prefill + decode tokens
-  decode_len: 1024                    # decode tokens (output length)
+  seq_len: 640                        # prefill + decode tokens (prompt 512 + output 128)
+  decode_len: 128                     # decode tokens (output length): 128 and 256 in the evaluation
   hidden_dim: 4096                    # hidden size (H)
   num_layers: 32                      # transformer layers
   vocab_size: 128256                  # vocabulary size
@@ -29,14 +29,10 @@ model_param:
     moe_layer_freq: 1                 # every Nth layer is an MoE layer
     first_k_dense_replace: 32         # the first k layers are dense
 
-# documented in COURSE_README.md
+# Project 3 inputs (course helper H1). Remove this block, or set decode_schedule
+# to "normal", to run the original one-token-per-call decode.
 project_param:
-  my_switch: true                     # nothing here yet
-  query_tokens: 1
-
-# From RAPID-LLM_for_ECE201C.pdf, slide 35
-inference_param:
-  decode_schedule: "normal"           # normal, block_diffusion
-  block_diffusion:
-    block_size: 4
-    refine_rounds: 2
+  decode_schedule: "block_diffusion"  # "normal" or "block_diffusion"
+  block_size: 8                       # b: tokens per block, handled together by every call
+  refine_rounds: 4                    # R: refinement calls per block
+  kv_commit_pass: true                # one more call per block that saves its final K/V
